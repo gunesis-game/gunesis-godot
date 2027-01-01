@@ -12,6 +12,7 @@ An app for [cf-infra](https://github.com/gunesis-game/gunesis-infra-app), set up
 | `blender/adapter/` | C++ code that lets the add-on ask the rules |
 | `tests/` | C++ code that tests the rules without Godot |
 | `game/` | The project folder of the game, with `project.godot` |
+| `game/from-blender/` | What was exported from Blender. It belongs to `gunesis-blender`, so do not put anything there |
 | `tests.json`, beside anything | Tests, as described in the README of `gunesis-infra-app` |
 
 While Godot is built, the code of `gunesis-core` is in a folder `core` beside the folder `modules`. A module that needs it adds `../..` to its include folders, and one of them adds the `.cpp` files to its sources. Beside both folders is `game_number.h`, with the line `#define GAME_NUMBER …`. It is calculated from the code of the core and of all modules, so programs that were made from the same code have the same number.
@@ -41,7 +42,11 @@ Games meet in a server that the manager of [gunesis-shard-manager](https://githu
 | `--certificate=` | The path of its public certificate, which is in each release as `development/certificate` |
 | `--player=` | A name, another one for each game |
 
-Tests get a manager of their own, which begins with nothing. In the options of a test, `{manager}` is its address. If `gunesis-shard-manager` is not open, the tests wait for it.
+Tests get a manager of their own, which begins with nothing. In the options of a test, `{manager}` is its address, and `{content}` the folder with what came from Blender. A test that needs something from there has to be a longer one, with `long`. Otherwise a new add-on could not get to Blender before Blender has exported with it. If `gunesis-shard-manager` is not open, the tests wait for it.
+
+## What comes from Blender
+
+[gunesis-blender](https://github.com/gunesis-game/gunesis-blender) gives what was exported there, and the app puts it into `game/from-blender/`. Nothing is built or tested because of that, and it is not a part of a release. For each file the page has a button that shows it by itself. For that the game needs a scene `show.tscn`, which is started with `--show=` and the path of the file, such as `res://from-blender/level.glb`, and with no manager.
 
 ## Work on the app
 
@@ -60,4 +65,5 @@ The tests use a small stand-in for Godot, and the real compiler, Python and SCon
 - `src/module-code.ts` puts the modules and the core where the build can write beside them.
 - `src/content-key.ts` keeps the made-up key.
 - `src/game-starter.ts` starts one to four games, and tells them where the manager is.
+- `src/content-taker.ts` puts what comes from Blender into the game, and shows a file of it.
 - `src/programs.ts` lists every program that may run.

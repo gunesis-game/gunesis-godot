@@ -9,6 +9,7 @@ import type { PagePart } from '../config/gunesis/page-part.ts';
 import type { ProjectApp } from '../config/gunesis/project-app.ts';
 import type { ProjectTest } from '../config/gunesis/project-test.ts';
 import { BlenderBuilder } from './blender-builder.ts';
+import { ContentTaker } from './content-taker.ts';
 import { GameStarter } from './game-starter.ts';
 import { GodotBuilder } from './godot-builder.ts';
 import type { GodotProgram } from './godot-program.ts';
@@ -20,8 +21,9 @@ import type { GodotProgram } from './godot-program.ts';
 export class GodotApp implements ProjectApp {
   /** The second one starts the shards in which games meet. */
   readonly uses = ['gunesis-core', 'gunesis-shard-manager'];
-  /** Godot writes into it while a game runs. */
-  readonly ignores = ['.godot'];
+  readonly #content = new ContentTaker(new FileTree(), 'gunesis-blender', 'from-blender', 'show.tscn');
+  /** Godot writes into the first one while a game runs. The second one belongs to another app. */
+  readonly ignores = ['.godot', this.#content.folder];
   /** The add-on for Blender, for the app that starts Blender. It always belongs to the programs in the same release. */
   readonly gives = ['add-on/'];
   readonly #tree = new FileTree();
@@ -51,17 +53,37 @@ export class GodotApp implements ProjectApp {
     return this.#programs.map(({ name }) => ({ name: `${name} starts`, program: name, options: ['--headless', '--version'], says: ['custom_build'], seconds: 20, together: 'start' }));
   }
 
-  /** Tests get a manager of their own, which begins with nothing. `{manager}` in their options is its address. */
+  /**
+   * Tests get a manager of their own, which begins with nothing. `{manager}` in their options is its address, and
+   * `{content}` the folder with what was exported from Blender, because the copy that they run in does not have it.
+   */
   async prepareTests(place: AppPlace): Promise<Readonly<Record<string, string>>> {
     const input = { tests: true };
     await place.command('gunesis-shard-manager', 'stop', input);
     const { address } = await place.command('gunesis-shard-manager', 'manager', input) as { address: string };
-    return { manager: address };
+    return { manager: address, content: join(place.files, this.#content.inside).replaceAll('\\', '/') };
   }
 
-  /** `start` starts one more game, and `stop` ends all. */
-  async answer({ kind, name }: AppRequest, place: AppPlace): Promise<unknown> {
+  changed(place: AppPlace): Promise<void> {
+    return this.#content.ask(place);
+  }
+
+  /**
+   * `start` starts one more game, `show <path>` one that only shows this file from Blender, and `stop` ends all.
+   * `content` is for the app that gives what was exported from Blender.
+   */
+  async answer({ kind, name, input, from }: AppRequest, place: AppPlace): Promise<unknown> {
     if (kind === 'command' && name === 'start') return { player: await this.#game.start(place) };
+    if (kind === 'command' && name.startsWith('show ')) {
+      const content = await this.#content.options(place, name.slice('show '.length));
+      if (content === undefined) throw new Error('there is no such file from Blender');
+      return { player: await this.#game.start(place, content) };
+    }
+    if (kind === 'command' && name === 'content' && from === 'gunesis-blender') {
+      // Large files take longer than that app waits.
+      void this.#content.take(place, input);
+      return {};
+    }
     if (kind === 'command' && name === 'stop') {
       // It can take longer than whoever asked waits.
       void this.#game.stop();
@@ -70,7 +92,8 @@ export class GodotApp implements ProjectApp {
     throw new Error(`there is no ${kind} "${name}"`);
   }
 
-  async page(): Promise<readonly PagePart[]> {
-    return [{ title: 'Game', lines: this.#game.lines(), buttons: [{ label: 'Start one more', command: 'start' }, { label: 'Stop all', command: 'stop' }] }];
+  async page(place: AppPlace): Promise<readonly PagePart[]> {
+    const files = await this.#content.newest(place, 12);
+    return [{ title: 'Game', lines: this.#game.lines(), buttons: [{ label: 'Start one more', command: 'start' }, { label: 'Stop all', command: 'stop' }] }, { title: 'From Blender', lines: await this.#content.lines(place), buttons: files.map((path) => ({ label: `Show ${path}`, command: `show ${path}` })) }];
   }
 }

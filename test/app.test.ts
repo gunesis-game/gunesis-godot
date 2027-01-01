@@ -237,6 +237,7 @@ test('the game is started for up to four players, each with a place of their own
     start: (program, options, settings) => programs.start(program, options, settings),
     command: async (...words) => (asked.push(words), answer),
     run: assert.fail, query: assert.fail, log: (text) => log.push(text),
+    used: assert.fail, joined: assert.fail, give: assert.fail, take: assert.fail,
   };
   const ask = (name: string) => app.answer({ kind: 'command', name, input: undefined, from: undefined }, place);
   await assert.rejects(ask('start'), /no release yet/);
@@ -253,7 +254,7 @@ test('the game is started for up to four players, each with a place of their own
   assert.deepEqual(players.map(({ player }) => player).sort(), [1, 2, 3, 4]);
   await assert.rejects(ask('start'), /4 games are running already/);
   assert.deepEqual(asked, Array(5).fill(['gunesis-shard-manager', 'manager']));
-  assert.match((await app.page())[0]!.lines!.join('\n'), /^(?:Player \d runs since .*\n?){4}$/);
+  assert.match((await app.page(place))[0]!.lines!.join('\n'), /^(?:Player \d runs since .*\n?){4}$/);
   for (const end = Date.now() + 10_000; !programs.running().every((one) => one.output().includes('told --player=')); await wait(20)) assert.ok(Date.now() < end, 'they never began');
   assert.equal(new Set(programs.running().map((one) => /for (.*)/.exec(one.output())![1]!.trim())).size, 4);
   assert.ok(programs.running().every((one) => one.output().includes('shown')), 'people see the window');
@@ -263,13 +264,58 @@ test('the game is started for up to four players, each with a place of their own
   await ask('stop');
   for (const end = Date.now() + 10_000; programs.running().length > 0; await wait(20)) assert.ok(Date.now() < end, 'they never ended');
   await wait(20);
-  assert.match((await app.page())[0]!.lines!.join('\n'), /^Player \d ended with 0$/);
+  assert.match((await app.page(place))[0]!.lines!.join('\n'), /^Player \d ended with 0$/);
   await assert.rejects(ask('other'), /there is no command "other"/);
 
   assert.equal(new Set(told.map((words) => words[1])).size, 4, 'no window covers another one');
 
   // Tests get a manager that begins with nothing.
   asked.length = 0;
-  assert.deepEqual(await app.prepareTests(place), { manager: '127.0.0.1:2' });
+  assert.deepEqual(await app.prepareTests(place), { manager: '127.0.0.1:2', content: `${files.replaceAll('\\', '/')}/game/from-blender` });
   assert.deepEqual(asked, ['stop', 'manager'].map((name) => ['gunesis-shard-manager', name, { tests: true }]));
+});
+
+test('what was exported from Blender gets into the game, and can be shown by itself', async (t) => {
+  const { programs, app, files, candidate, workspace, log, build } = await prepare(t);
+  const taken: unknown[][] = [];
+  let failing = true, open = false;
+  const list = [{ path: 'levels/one.glb', size: 3, hash: '0'.repeat(64) }];
+  const place: AppPlace = {
+    files, workspace, release: async () => candidate,
+    start: (program, options, settings) => programs.start(program, options, settings),
+    query: async (...words) => open ? (assert.deepEqual(words, ['gunesis-blender', 'content']), list) : Promise.reject(new Error('gunesis-blender is not open')),
+    take: async (...words) => {
+      taken.push(words);
+      if (failing) throw new Error('it is not shared');
+      await write(files, { 'game/from-blender/levels/one.glb': 'one' });
+      return ['levels/one.glb'];
+    },
+    run: assert.fail, command: assert.fail, used: assert.fail, joined: assert.fail, give: assert.fail, log: (text) => log.push(text),
+  };
+  const ask = (name: string, from?: string) => app.answer({ kind: 'command', name, input: list, from }, place), page = async () => JSON.stringify((await app.page(place))[1]);
+  await build();
+  await write(files, { 'game/project.godot': '' });
+  await app.changed(place);
+  assert.deepEqual(taken, [], 'that app is not open');
+  assert.match(await page(), /Nothing from Blender is here yet/);
+  open = true;
+  await app.changed(place);
+  assert.deepEqual(taken, [['gunesis-blender', list, 'game/from-blender']]);
+  assert.match(await page(), /is not in the game: it is not shared/);
+  failing = false;
+  await assert.rejects(ask('content', 'gunesis-core'), /there is no command/);
+  await ask('content', 'gunesis-blender');
+  for (const end = Date.now() + 5_000; !(await page()).includes('1 file from Blender'); await wait(10)) assert.ok(Date.now() < end, await page());
+  assert.ok(log.includes('levels/one.glb from Blender is in the game') && !(await page()).includes('not shared'));
+  assert.ok(app.ignores.includes('from-blender'), 'it does not start a build');
+
+  await assert.rejects(ask('show levels/one.glb'), /no such file/);
+  assert.match(await page(), /it has no \\"show\.tscn/);
+  await write(files, { 'game/show.tscn': '' });
+  assert.match(await page(), /"label":"Show levels\/one\.glb","command":"show levels\/one\.glb"/);
+  await assert.rejects(ask('show ../project.godot'), /no such file/);
+  // It needs no manager.
+  await ask('show levels/one.glb');
+  for (const end = Date.now() + 10_000; !programs.running()[0]?.output().includes('told --player='); await wait(20)) assert.ok(Date.now() < end, 'it never began');
+  assert.deepEqual([...programs.running()[0]!.output().matchAll(/^told (.*?)\r?$/gm)].map(([, word]) => word), ['res://show.tscn', '--position', '8,40', '--', '--show=res://from-blender/levels/one.glb', '--player=player 1']);
 });

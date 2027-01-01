@@ -24,7 +24,8 @@ export class GameStarter {
     this.#certificate = certificate;
   }
 
-  async start(place: AppPlace): Promise<number> {
+  /** Starts the whole game, or only one scene, which then needs no place to meet. */
+  async start(place: AppPlace, only?: { scene: string; words: readonly string[] }): Promise<number> {
     const release = await place.release();
     if (release === undefined) throw new Error('there is no release yet');
     const game = join(place.files, 'game');
@@ -32,12 +33,12 @@ export class GameStarter {
     // Godot keeps settings and shaders where Windows says. Each player gets a place in the app's folder instead.
     const folder = (player: number, ...inside: string[]): string => join(place.workspace, 'players', String(player), ...inside);
     for (const player of this.#players) await mkdir(folder(player, 'temporary'), { recursive: true });
-    const address = await this.#address(place);
+    const words = only?.words ?? [`--manager=${await this.#address(place)}`, `--certificate=${join(release, this.#certificate)}`];
     // Nothing waits from here on, so two who ask at the same moment get different numbers.
     const player = this.#players.find((number) => !this.#running.has(number));
     if (player === undefined) throw new Error(`${this.#players.length} games are running already`);
     const own = folder(player), temporary = folder(player, 'temporary');
-    const program = place.start(join(release, this.#program), ['--path', game, '--position', this.#places[player - 1]!, '--', `--manager=${address}`, `--certificate=${join(release, this.#certificate)}`, `--player=player ${player}`], { window: true, environment: { APPDATA: own, LOCALAPPDATA: own, PROGRAMDATA: own, TEMP: temporary, TMP: temporary } });
+    const program = place.start(join(release, this.#program), ['--path', game, ...only === undefined ? [] : [only.scene], '--position', this.#places[player - 1]!, '--', ...words, `--player=player ${player}`], { window: true, environment: { APPDATA: own, LOCALAPPDATA: own, PROGRAMDATA: own, TEMP: temporary, TMP: temporary } });
     this.#running.set(player, program);
     void program.ended.then(({ code, output }) => this.#ending(player, code, output), (error: Error) => `Player ${player} could not be started: ${error.message}`).then((line) => {
       this.#running.delete(player);
