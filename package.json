@@ -1,6 +1,6 @@
 {
   "name": "@gunesis-game/gunesis-godot",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "scripts": {
     "test": "node --test test/*.test.ts",
     "try": "node node_modules/.pnpm-config/@gunesis-game/pnpm-plugin-gunesis-infra/cf-infra-app/pnpmfile.mjs"

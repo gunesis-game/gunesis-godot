@@ -7,6 +7,10 @@ An app for [cf-infra](https://github.com/gunesis-game/gunesis-infra-app), set up
 | In the app's folder `files` | What it is |
 |---|---|
 | `modules/<name>/` | A C++ module, as in Godot's documentation: `register_types.h`, `SCsub`, `config.py` and the code |
+| `modules/<name>/rules/` | The part of a module without anything of Godot: its rules, and what objects from Blender can be. `add_rules.h` has the function `add_<name>_rules` |
+| `blender/add-on/<name>/` | The add-on for Blender |
+| `blender/adapter/` | C++ code that lets the add-on ask the rules |
+| `tests/` | C++ code that tests the rules without Godot |
 | `game/` | The project folder of the game, with `project.godot` |
 | `tests.json`, beside anything | Tests, as described in the README of `gunesis-infra-app` |
 
@@ -20,6 +24,8 @@ It starts with a change in the app's folder, or with a new release of `gunesis-c
 |---|---|---|
 | `godot.exe` | Developers | Can start any project folder, and has the compressors for textures |
 | `game.exe` | Players | Opens only an encrypted package beside it, and ignores settings and options from outside |
+
+Before that, the parts without Godot are made, which takes seconds: the library `rules.dll` in the add-on for Blender, and `rule_tests.exe`. Both contain the rules of all modules, so what Blender says about a file is exactly what the game says. For that, the app writes `modules/every_module.h` with a function `add_every_module`. Other apps get the folder `add-on` of each release.
 
 Then the tests run, and if all passed, this is the new release. The first build makes all of Godot, which takes minutes. Later ones only make what a change can reach, and a change that is not in the C++ code needs no build.
 
@@ -48,7 +54,8 @@ pnpm run try --data <a folder outside of any repo>
 The tests use a small stand-in for Godot, and the real compiler, Python and SCons. `try` runs the app without the launcher, and keeps its files in the given folder.
 
 - `src/godot-app.ts` says what is different about this app, and has the two programs.
-- `src/godot-builder.ts` makes them, with Godot's own build.
+- `src/blender-builder.ts` makes the add-on for Blender, and the tests of the rules.
+- `src/godot-builder.ts` makes the programs, with Godot's own build.
 - `src/build_godot.py` runs that build without the command prompt, and lets it finish properly when the app has to stop.
 - `src/module-code.ts` puts the modules and the core where the build can write beside them.
 - `src/content-key.ts` keeps the made-up key.

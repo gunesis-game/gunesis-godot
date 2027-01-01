@@ -116,7 +116,8 @@ async function prepare(t: TestContext) {
     });
   };
   const say = async (name: string): Promise<string> => (await programs.runWell(join(candidate, name), ['--headless', '--version'])).output.trim();
-  return { programs, app, files, shared, candidate, workspace, source, log, build, say };
+  const python = async (): Promise<string> => join(await packages.joined('@gunesis-game/python'), 'python.exe');
+  return { python, programs, app, files, shared, candidate, workspace, source, log, build, say };
 }
 
 test('it waits for the code of the core', async (t) => {
@@ -177,6 +178,35 @@ test('both programs are built from the modules and the core, and only when somet
 
   await write(shared, { 'core/engine.h': '' });
   await assert.rejects(build(), /both have a file core\/engine\.h/);
+});
+
+/** A module with rules, as short as possible. */
+const rules = {
+  'modules/own/rules/game_rules.h': '#pragma once\nnamespace gunesis { struct GameRules { int count = 0; }; }\n',
+  'modules/own/rules/add_rules.h': '#pragma once\n#include "modules/own/rules/game_rules.h"\nvoid add_own_rules(gunesis::GameRules &rules);\n',
+  'modules/own/rules/add_rules.cpp': '#include "modules/own/rules/add_rules.h"\n#include "core/adding.h"\nvoid add_own_rules(gunesis::GameRules &rules) { rules.count = added(rules.count, 1); }\n',
+  'blender/adapter/adapter.cpp': '#include "modules/every_module.h"\nextern "C" __declspec(dllexport) int count() {\n\tgunesis::GameRules rules;\n\tadd_every_module(rules);\n\treturn rules.count;\n}\n',
+  'blender/add-on/gunesis/__init__.py': 'print("add-on")\n',
+  'blender/add-on/gunesis/__pycache__/old.pyc': 'old',
+  'tests/main.cpp': '#include "modules/every_module.h"\n#include <cstdio>\nint main() {\n\tgunesis::GameRules rules;\n\tadd_every_module(rules);\n\tstd::printf("rules of %d\\n", rules.count);\n}\n',
+};
+
+test('the add-on for Blender and the tests get the rules of all modules', async (t) => {
+  const { app, files, candidate, programs, build, say, python } = await prepare(t);
+  const count = async (): Promise<string> => (await programs.runWell(await python(), ['-c', 'import ctypes, sys; print(ctypes.CDLL(sys.argv[1]).count())', join(candidate, 'add-on/gunesis/rules.dll')])).output.trim();
+  await write(files, rules);
+  await build();
+  assert.deepEqual([await say('rule_tests.exe'), await count()], ['rules of 1', '1']);
+  assert.deepEqual((await new FileTree().list(join(candidate, 'add-on'))).sort(), ['gunesis/__init__.py', 'gunesis/rules.dll']);
+  assert.deepEqual(app.gives, ['add-on/']);
+  await write(files, { 'modules/more/SCsub': '' });
+  await write(files, Object.fromEntries(Object.entries(rules).filter(([path]) => path.includes('add_rules')).map(([path, text]) => [path.replace('own', 'more'), text.replaceAll('own/rules/add', 'more/rules/add').replaceAll('own_rules', 'more_rules')])));
+  await build();
+  assert.deepEqual([await say('rule_tests.exe'), await count()], ['rules of 2', '2']);
+
+  // A mistake in the rules is told before Godot is built.
+  await write(files, { 'modules/own/rules/add_rules.cpp': 'int wrong = missing;\n' });
+  await assert.rejects(build(), /modules\/own\/rules\/add_rules\.cpp[^]*missing/);
 });
 
 test('a build that has to stop finishes what it is doing, and goes on from there', async (t) => {

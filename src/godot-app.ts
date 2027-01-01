@@ -3,24 +3,30 @@ import { dirname, join } from 'node:path';
 import type { AppPlace } from '../config/gunesis/app-place.ts';
 import type { AppRequest } from '../config/gunesis/app-request.ts';
 import type { BuildPlace } from '../config/gunesis/build-place.ts';
+import { CppCompiler } from '../config/gunesis/cpp-compiler.ts';
 import { FileTree } from '../config/gunesis/file-tree.ts';
 import type { PagePart } from '../config/gunesis/page-part.ts';
 import type { ProjectApp } from '../config/gunesis/project-app.ts';
 import type { ProjectTest } from '../config/gunesis/project-test.ts';
+import { BlenderBuilder } from './blender-builder.ts';
 import { GameStarter } from './game-starter.ts';
 import { GodotBuilder } from './godot-builder.ts';
 import type { GodotProgram } from './godot-program.ts';
 
 /**
  * Builds Godot without its editor, with the C++ modules in the app's folder and the code of `gunesis-core`: one program
- * for developers, and one for players. The code is never in this repo.
+ * for developers, and one for players. Also makes the add-on for Blender. The code is never in this repo.
  */
 export class GodotApp implements ProjectApp {
   /** The second one starts the shards in which games meet. */
   readonly uses = ['gunesis-core', 'gunesis-shard-manager'];
   /** Godot writes into it while a game runs. */
   readonly ignores = ['.godot'];
-  readonly #builder = new GodotBuilder(new FileTree());
+  /** The add-on for Blender, for the app that starts Blender. It always belongs to the programs in the same release. */
+  readonly gives = ['add-on/'];
+  readonly #tree = new FileTree();
+  readonly #blender = new BlenderBuilder(this.#tree, new CppCompiler(this.#tree), 'add-on', 'gunesis/rules.dll', 'rule_tests.exe');
+  readonly #builder = new GodotBuilder(this.#tree);
   readonly #programs: readonly GodotProgram[] = [
     // It has to open the project folder that it is told to. The compressors make textures smaller when a game is packaged.
     { name: 'godot.exe', target: 'template_debug', options: ['disable_path_overrides=no', 'etcpak_export_templates=yes', 'cvtt_export_templates=yes'], locked: false },
@@ -31,7 +37,10 @@ export class GodotApp implements ProjectApp {
   readonly #game = new GameStarter('godot.exe', 'gunesis-shard-manager', this.#certificate);
 
   async build(place: BuildPlace): Promise<void> {
-    await this.#builder.build(place, place.release('gunesis-core'), this.#programs);
+    const core = place.release('gunesis-core');
+    // First, because it says within seconds whether the rules are right.
+    await this.#blender.build(place, core);
+    await this.#builder.build(place, core, this.#programs);
     // A game for developers only trusts a manager that has the key of this one.
     const certificate = join(place.candidate, this.#certificate);
     await mkdir(dirname(certificate), { recursive: true });

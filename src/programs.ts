@@ -11,6 +11,8 @@ export interface Programs extends ChildProcesses<
   | 'folder:Work/packages/gcc/ucrt64/x86_64-w64-mingw32/bin/*.exe'
   | 'folder:Work/candidates/*/files/godot.exe' // what the app has built, while it is tested
   | 'folder:Work/candidates/*/files/game.exe'
+  | 'folder:Work/candidates/*/files/rule_tests.exe'
   | 'folder:Work/releases/*/files/godot.exe' // and afterwards
   | 'folder:Work/releases/*/files/game.exe'
+  | 'folder:Work/releases/*/files/rule_tests.exe'
 > {}
