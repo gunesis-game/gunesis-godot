@@ -10,11 +10,11 @@ An app for [cf-infra](https://github.com/gunesis-game/gunesis-infra-app), set up
 | `game/` | The project folder of the game, with `project.godot` |
 | `tests.json`, beside anything | Tests, as described in the README of `gunesis-infra-app` |
 
-While Godot is built, the code of `gunesis-core` is in a folder `core` beside the folder `modules`. A module that needs it adds `../..` to its include folders, and one of them adds the `.cpp` files to its sources.
+While Godot is built, the code of `gunesis-core` is in a folder `core` beside the folder `modules`. A module that needs it adds `../..` to its include folders, and one of them adds the `.cpp` files to its sources. Beside both folders is `game_number.h`, with the line `#define GAME_NUMBER …`. It is calculated from the code of the core and of all modules, so programs that were made from the same code have the same number.
 
 ## What happens after a change
 
-It starts with a change in the app's folder, or with a new release of `gunesis-core`. Two programs are made:
+It starts with a change in the app's folder, or with a new release of `gunesis-core` or `gunesis-shard-manager`. Two programs are made:
 
 | Program | For whom | What is different |
 |---|---|---|
@@ -24,6 +24,18 @@ It starts with a change in the app's folder, or with a new release of `gunesis-c
 Then the tests run, and if all passed, this is the new release. The first build makes all of Godot, which takes minutes. Later ones only make what a change can reach, and a change that is not in the C++ code needs no build.
 
 The key for packages is made up by chance on each PC and stays in the app's folder. It protects nothing. The real one never belongs here.
+
+## What a game is told
+
+Games meet in a server that the manager of [gunesis-shard-manager](https://github.com/gunesis-game/gunesis-shard-manager) starts. The app asks it where the manager is, and starts each game with these options after `--`:
+
+| Option | What it is |
+|---|---|
+| `--manager=` | The address of the manager |
+| `--certificate=` | The path of its public certificate, which is in each release as `development/certificate` |
+| `--player=` | A name, another one for each game |
+
+Tests get a manager of their own, which begins with nothing. In the options of a test, `{manager}` is its address. If `gunesis-shard-manager` is not open, the tests wait for it.
 
 ## Work on the app
 
@@ -40,5 +52,5 @@ The tests use a small stand-in for Godot, and the real compiler, Python and SCon
 - `src/build_godot.py` runs that build without the command prompt, and lets it finish properly when the app has to stop.
 - `src/module-code.ts` puts the modules and the core where the build can write beside them.
 - `src/content-key.ts` keeps the made-up key.
-- `src/game-starter.ts` starts one to four games.
+- `src/game-starter.ts` starts one to four games, and tells them where the manager is.
 - `src/programs.ts` lists every program that may run.

@@ -35,6 +35,7 @@ int main(int count, char **words) {
 		GetStartupInfoA(&how);
 		std::puts((how.dwFlags & STARTF_USESHOWWINDOW) && how.wShowWindow == SW_HIDE ? "hidden" : "shown");
 		std::printf("in %s for %s\\n", words[2], std::getenv("APPDATA"));
+		for (int at = 3; at < count; at++) std::printf("told %s\\n", words[at]);
 		std::fflush(stdout);
 		while (std::getchar() != EOF) {}
 	}
@@ -95,10 +96,11 @@ async function prepare(t: TestContext) {
   t.after(() => programs.stop(5));
   const dir = await folder(t);
   const packages = new PackageFolders(join(import.meta.dirname, '../package.json'), join(dir, 'packages'), tree, new JsonFile(join(dir, 'packages.json'), {}));
-  const files = join(dir, 'files'), shared = join(dir, 'core'), candidate = join(dir, 'candidate'), workspace = join(dir, 'workspace'), source = join(dir, 'godot'), app = new GodotApp();
+  const files = join(dir, 'files'), shared = join(dir, 'core'), manager = join(dir, 'manager'), candidate = join(dir, 'candidate'), workspace = join(dir, 'workspace'), source = join(dir, 'godot'), app = new GodotApp();
   await write(dir, { 'package/package.json': JSON.stringify({ version: '9.9.0-1' }) });
   await write(source, engine);
   await write(shared, core);
+  await write(manager, { 'development/certificate': 'public' });
   await mkdir(workspace);
   await write(files, modules);
   const build = async (stop = new AbortController()): Promise<void> => {
@@ -109,7 +111,7 @@ async function prepare(t: TestContext) {
       run: (program, options, settings) => programs.runWell(program, options, settings, stop.signal),
       joined: async (name) => name === '@gunesis-game/godot' ? source : packages.joined(name),
       package: (name) => name === '@gunesis-game/godot' ? join(dir, 'package') : packages.find(name),
-      release: (name) => name === 'gunesis-core' ? shared : assert.fail(name),
+      release: (name) => name === 'gunesis-core' ? shared : name === 'gunesis-shard-manager' ? manager : assert.fail(name),
       log: (text) => log.push(text),
     });
   };
@@ -132,28 +134,37 @@ test('it waits for the code of the core', async (t) => {
 test('both programs are built from the modules and the core, and only when something has changed', async (t) => {
   const { app, files, shared, candidate, workspace, source, log, build, say } = await prepare(t);
   await build();
-  assert.deepEqual((await readdir(candidate)).sort(), ['game.exe', 'godot.exe']);
+  assert.deepEqual((await readdir(candidate)).sort(), ['development', 'game.exe', 'godot.exe']);
+  assert.equal(await readFile(join(candidate, 'development/certificate'), 'utf8'), 'public');
   assert.deepEqual([await say('godot.exe'), await say('game.exe')], ['9.9.custom_build module 23 locked 0 compressors 1 overrides 1', '9.9.custom_build module 23 locked 64 compressors 0 overrides 0']);
   for (const { program, options, says } of app.tests()) assert.ok((await say(program)).includes(says![0]!) && options!.includes('--version'));
   const key = await readFile(join(workspace, 'content-key'), 'utf8');
   assert.match(key, /^[0-9a-f]{64}$/);
   assert.ok(!log.join().includes(key));
 
+  // Every game that was made from the same code has the same number.
+  const number = () => readFile(join(workspace, 'code/game_number.h'), 'utf8'), first = await number();
+  assert.match(first, /^#define GAME_NUMBER 0x[0-9a-f]{16}ULL$/m);
+
   // Content does not need a build.
   await write(files, { 'game/level.txt': 'one' });
   await build();
   assert.deepEqual(log, []);
   assert.match(await say('game.exe'), /module 23/);
+  assert.equal(await number(), first);
 
   // A change that leaves the compiled file as large as before still arrives, and nothing else is compiled again.
   const engineObject = join(source, 'core/engine.template_debug.o'), before = (await stat(engineObject)).mtimeMs;
   await write(files, { 'modules/own/own.cpp': modules['modules/own/own.cpp'].replace('20, 3', '20, 4') });
   await build();
   assert.deepEqual([await say('godot.exe'), await say('game.exe')].map((line) => /module \d+/.exec(line)![0]), ['module 24', 'module 24']);
+  const second = await number();
+  assert.notEqual(second, first);
   assert.equal((await stat(engineObject)).mtimeMs, before);
   await write(shared, { 'core/adding.cpp': core['core/adding.cpp'].replace('one + other', 'one * other') });
   await build();
   assert.match(await say('godot.exe'), /module 80/);
+  assert.ok(![first, second].includes(await number()));
 
   // A mistake says where it is, and the next build works again.
   await write(files, { 'modules/own/own.cpp': 'int module() { return missing; }\n' });
@@ -189,11 +200,13 @@ test('a build that has to stop finishes what it is doing, and goes on from there
 
 test('the game is started for up to four players, each with a place of their own', async (t) => {
   const { programs, app, files, candidate, workspace, log, build } = await prepare(t);
-  let release: string | undefined;
+  let release: string | undefined, answer: unknown = { address: '127.0.0.1:1' };
+  const asked: unknown[] = [];
   const place: AppPlace = {
     files, workspace, release: async () => release,
     start: (program, options, settings) => programs.start(program, options, settings),
-    run: assert.fail, command: assert.fail, query: assert.fail, log: (text) => log.push(text),
+    command: async (...words) => (asked.push(words), answer),
+    run: assert.fail, query: assert.fail, log: (text) => log.push(text),
   };
   const ask = (name: string) => app.answer({ kind: 'command', name, input: undefined, from: undefined }, place);
   await assert.rejects(ask('start'), /no release yet/);
@@ -201,17 +214,32 @@ test('the game is started for up to four players, each with a place of their own
   release = candidate;
   await assert.rejects(ask('start'), /no game yet/);
   await write(files, { 'game/project.godot': '' });
+  answer = {};
+  await assert.rejects(ask('start'), /did not say where the manager is/);
+  answer = { address: '127.0.0.1:2' };
+  asked.length = 0;
   // Four at the same moment, in any order.
   const players = await Promise.all([1, 2, 3, 4].map(() => ask('start'))) as { player: number }[];
   assert.deepEqual(players.map(({ player }) => player).sort(), [1, 2, 3, 4]);
   await assert.rejects(ask('start'), /4 games are running already/);
+  assert.deepEqual(asked, Array(5).fill(['gunesis-shard-manager', 'manager']));
   assert.match((await app.page())[0]!.lines!.join('\n'), /^(?:Player \d runs since .*\n?){4}$/);
-  for (const end = Date.now() + 10_000; !programs.running().every((one) => one.output().includes('for ')); await wait(20)) assert.ok(Date.now() < end, 'they never began');
+  for (const end = Date.now() + 10_000; !programs.running().every((one) => one.output().includes('told --player=')); await wait(20)) assert.ok(Date.now() < end, 'they never began');
   assert.equal(new Set(programs.running().map((one) => /for (.*)/.exec(one.output())![1]!.trim())).size, 4);
   assert.ok(programs.running().every((one) => one.output().includes('shown')), 'people see the window');
+  const told = programs.running().map((one) => [...one.output().matchAll(/^told (.*?)\r?$/gm)].map(([, word]) => word));
+  assert.ok(told.every(([position, , line, address, certificate]) => position === '--position' && line === '--' && address === '--manager=127.0.0.1:2' && certificate === `--certificate=${join(candidate, 'development/certificate')}`));
+  assert.deepEqual(told.map((words) => words[5]).sort(), [1, 2, 3, 4].map((number) => `--player=player ${number}`));
   await ask('stop');
   for (const end = Date.now() + 10_000; programs.running().length > 0; await wait(20)) assert.ok(Date.now() < end, 'they never ended');
   await wait(20);
   assert.match((await app.page())[0]!.lines!.join('\n'), /^Player \d ended with 0$/);
   await assert.rejects(ask('other'), /there is no command "other"/);
+
+  assert.equal(new Set(told.map((words) => words[1])).size, 4, 'no window covers another one');
+
+  // Tests get a manager that begins with nothing.
+  asked.length = 0;
+  assert.deepEqual(await app.prepareTests(place), { manager: '127.0.0.1:2' });
+  assert.deepEqual(asked, ['stop', 'manager'].map((name) => ['gunesis-shard-manager', name, { tests: true }]));
 });

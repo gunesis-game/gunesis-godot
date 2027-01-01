@@ -1,3 +1,5 @@
+import { copyFile, mkdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import type { AppPlace } from '../config/gunesis/app-place.ts';
 import type { AppRequest } from '../config/gunesis/app-request.ts';
 import type { BuildPlace } from '../config/gunesis/build-place.ts';
@@ -14,7 +16,8 @@ import type { GodotProgram } from './godot-program.ts';
  * for developers, and one for players. The code is never in this repo.
  */
 export class GodotApp implements ProjectApp {
-  readonly uses = ['gunesis-core'];
+  /** The second one starts the shards in which games meet. */
+  readonly uses = ['gunesis-core', 'gunesis-shard-manager'];
   /** Godot writes into it while a game runs. */
   readonly ignores = ['.godot'];
   readonly #builder = new GodotBuilder(new FileTree());
@@ -24,14 +27,27 @@ export class GodotApp implements ProjectApp {
     // A player must not be able to make the game open something else, or give away its content.
     { name: 'game.exe', target: 'template_release', options: ['disable_overrides=yes', 'disable_path_overrides=yes'], locked: true },
   ];
-  readonly #game = new GameStarter('godot.exe');
+  readonly #certificate = 'development/certificate';
+  readonly #game = new GameStarter('godot.exe', 'gunesis-shard-manager', this.#certificate);
 
-  build(place: BuildPlace): Promise<void> {
-    return this.#builder.build(place, place.release('gunesis-core'), this.#programs);
+  async build(place: BuildPlace): Promise<void> {
+    await this.#builder.build(place, place.release('gunesis-core'), this.#programs);
+    // A game for developers only trusts a manager that has the key of this one.
+    const certificate = join(place.candidate, this.#certificate);
+    await mkdir(dirname(certificate), { recursive: true });
+    await copyFile(join(place.release('gunesis-shard-manager'), this.#certificate), certificate);
   }
 
   tests(): readonly ProjectTest[] {
     return this.#programs.map(({ name }) => ({ name: `${name} starts`, program: name, options: ['--headless', '--version'], says: ['custom_build'], seconds: 20, together: 'start' }));
+  }
+
+  /** Tests get a manager of their own, which begins with nothing. `{manager}` in their options is its address. */
+  async prepareTests(place: AppPlace): Promise<Readonly<Record<string, string>>> {
+    const input = { tests: true };
+    await place.command('gunesis-shard-manager', 'stop', input);
+    const { address } = await place.command('gunesis-shard-manager', 'manager', input) as { address: string };
+    return { manager: address };
   }
 
   /** `start` starts one more game, and `stop` ends all. */

@@ -1,4 +1,5 @@
-import { copyFile, mkdir } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { FileTree } from '../config/gunesis/file-tree.ts';
 import type { JsonFile } from '../config/gunesis/json-file.ts';
@@ -10,6 +11,8 @@ import type { JsonFile } from '../config/gunesis/json-file.ts';
 export class ModuleCode {
   readonly #tree: FileTree;
   readonly #folder: string;
+  /** Is made here, so that a program can say which code it was made from. Only games with the same one meet on a shard. */
+  readonly #number = 'game_number.h';
   /** The hash of each file that was put there. */
   readonly #record: JsonFile<{ files: Record<string, string> }>;
 
@@ -32,6 +35,8 @@ export class ModuleCode {
         wanted[`${name}/${path}`] = hash;
       }
     }
+    const number = createHash('sha256').update(JSON.stringify(Object.entries(wanted).sort())).digest('hex').slice(0, 16);
+    wanted[this.#number] = number;
     const { files: known } = await this.#record.read(), present = new Set(await this.#tree.list(this.#folder));
     const gone = Object.keys(known).filter((path) => wanted[path] === undefined);
     const changed = Object.keys(wanted).filter((path) => known[path] !== wanted[path] || !present.has(path));
@@ -41,7 +46,8 @@ export class ModuleCode {
     for (const path of gone) await this.#tree.remove(join(this.#folder, path));
     for (const path of changed) {
       await mkdir(dirname(join(this.#folder, path)), { recursive: true });
-      await copyFile(sources.get(path)!, join(this.#folder, path));
+      if (path === this.#number) await writeFile(join(this.#folder, path), `// Made by the app. Calculated from the code of the core and of all modules.\n#pragma once\n\n#define GAME_NUMBER 0x${number}ULL\n`);
+      else await copyFile(sources.get(path)!, join(this.#folder, path));
     }
     await this.#record.write({ files: wanted });
     return wanted;

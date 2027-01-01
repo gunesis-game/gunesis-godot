@@ -6,8 +6,8 @@ importers:
   .:
     configDependencies:
       '@gunesis-game/pnpm-plugin-gunesis-infra':
-        specifier: 0.5.4
-        version: 0.5.4
+        specifier: 0.5.5
+        version: 0.5.5
     packageManagerDependencies:
       pnpm:
         specifier: 12.27.0
@@ -15,8 +15,8 @@ importers:
 
 packages:
 
-  '@gunesis-game/pnpm-plugin-gunesis-infra@0.5.4':
-    resolution: {integrity: sha512-2kXhUvt3Yf08OvQCyAJ674UuvGopJY2wo7NS3PdN543UxlwtbHF3pzgtkOwUlumeZl6qTSB+EPatg9LajXXkbg==, tarball: https://npm.pkg.github.com/download/@gunesis-game/pnpm-plugin-gunesis-infra/0.5.4/6b709f41421a65b5340ebc6ee1c4e8bb07fb8bbe}
+  '@gunesis-game/pnpm-plugin-gunesis-infra@0.5.5':
+    resolution: {integrity: sha512-nJ/c4DMNN3vgmYc53cam2G4VFGGwzG+CfKWscPFzCGMOO0d0bi43wVk9h7p3kH18JkhBjkawCp4fHByUy4EMbA==, tarball: https://npm.pkg.github.com/download/@gunesis-game/pnpm-plugin-gunesis-infra/0.5.5/5de9bcbfe2e19605c1f5f2d42959c5004d1a257d}
 
   '@pnpm/exe.android-arm64@12.27.0':
     resolution: {integrity: sha512-CTP1f+C7E1IENiB6hE7J4SHlGd/6dVXrHh3QdIeEqjv6AbDkeMaRyo0sgKv1eTRfz2aMrwAJEKQby9O+Lh7wYg==}
@@ -113,7 +113,7 @@ packages:
 
 snapshots:
 
-  '@gunesis-game/pnpm-plugin-gunesis-infra@0.5.4': {}
+  '@gunesis-game/pnpm-plugin-gunesis-infra@0.5.5': {}
 
   '@pnpm/exe.android-arm64@12.27.0':
     optional: true
