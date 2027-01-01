@@ -28,7 +28,7 @@ export class GameStarter {
     const player = this.#players.find((number) => !this.#running.has(number));
     if (player === undefined) throw new Error(`${this.#players.length} games are running already`);
     const own = folder(player), temporary = folder(player, 'temporary');
-    const program = place.start(join(release, this.#program), ['--path', game], { environment: { APPDATA: own, LOCALAPPDATA: own, TEMP: temporary, TMP: temporary } });
+    const program = place.start(join(release, this.#program), ['--path', game], { window: true, environment: { APPDATA: own, LOCALAPPDATA: own, TEMP: temporary, TMP: temporary } });
     this.#running.set(player, program);
     void program.ended.then(({ code, output }) => this.#ending(player, code, output), (error: Error) => `Player ${player} could not be started: ${error.message}`).then((line) => {
       this.#running.delete(player);

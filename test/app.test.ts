@@ -24,12 +24,16 @@ const engine = {
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <windows.h>
 int module();
 int main(int count, char **words) {
 	std::printf("%s module %d locked %d compressors %d overrides %d\\n", engine(), module(), LOCKED, COMPRESSORS, OVERRIDES);
 	std::fflush(stdout);
 	if (count > 2 && std::strcmp(words[1], "--path") == 0) {
 		if (!PATHS) return 1;
+		STARTUPINFOA how;
+		GetStartupInfoA(&how);
+		std::puts((how.dwFlags & STARTF_USESHOWWINDOW) && how.wShowWindow == SW_HIDE ? "hidden" : "shown");
 		std::printf("in %s for %s\\n", words[2], std::getenv("APPDATA"));
 		std::fflush(stdout);
 		while (std::getchar() != EOF) {}
@@ -43,7 +47,7 @@ arguments = dict(ARGUMENTS)
 target, modules = arguments.pop("target"), arguments.pop("custom_modules")
 assert arguments.pop("platform") == "windows" and arguments.pop("use_mingw") == "yes" and arguments.pop("scu_build") == "yes"
 assert b"16.2.0" in subprocess.Popen("x86_64-w64-mingw32-gcc --version", shell=True, stdout=subprocess.PIPE).communicate()[0]
-env = Environment(tools=["mingw"], ENV={"PATH": os.environ["PATH"], "TEMP": os.environ["TEMP"], "TMP": os.environ["TMP"]}, CPPPATH=["."], CCFLAGS=["-O0"], LINKFLAGS=["-static"])
+env = Environment(tools=["mingw"], ENV={"PATH": os.environ["PATH"], "TEMP": os.environ["TEMP"], "TMP": os.environ["TMP"]}, CPPPATH=["."], CCFLAGS=["-O0"], LINKFLAGS=["-static", "-mwindows"])
 def spawn(sh, escape, cmd, args, env):
     program = subprocess.Popen(" ".join([cmd] + args[1:]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False, env=env, text=True)
     said = program.communicate()[1]
@@ -204,6 +208,7 @@ test('the game is started for up to four players, each with a place of their own
   assert.match((await app.page())[0]!.lines!.join('\n'), /^(?:Player \d runs since .*\n?){4}$/);
   for (const end = Date.now() + 10_000; !programs.running().every((one) => one.output().includes('for ')); await wait(20)) assert.ok(Date.now() < end, 'they never began');
   assert.equal(new Set(programs.running().map((one) => /for (.*)/.exec(one.output())![1]!.trim())).size, 4);
+  assert.ok(programs.running().every((one) => one.output().includes('shown')), 'people see the window');
   await ask('stop');
   for (const end = Date.now() + 10_000; programs.running().length > 0; await wait(20)) assert.ok(Date.now() < end, 'they never ended');
   await wait(20);
