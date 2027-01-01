@@ -44,6 +44,13 @@ target, modules = arguments.pop("target"), arguments.pop("custom_modules")
 assert arguments.pop("platform") == "windows" and arguments.pop("use_mingw") == "yes" and arguments.pop("scu_build") == "yes"
 assert b"16.2.0" in subprocess.Popen("x86_64-w64-mingw32-gcc --version", shell=True, stdout=subprocess.PIPE).communicate()[0]
 env = Environment(tools=["mingw"], ENV={"PATH": os.environ["PATH"], "TEMP": os.environ["TEMP"], "TMP": os.environ["TMP"]}, CPPPATH=["."], CCFLAGS=["-O0"], LINKFLAGS=["-static"])
+def spawn(sh, escape, cmd, args, env):
+    program = subprocess.Popen(" ".join([cmd] + args[1:]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False, env=env, text=True)
+    said = program.communicate()[1]
+    if program.wait():
+        print(said)
+    return program.returncode
+env["SPAWN"] = spawn
 key = os.environ.get("SCRIPT_AES256_ENCRYPTION_KEY", "")
 env.Append(CPPDEFINES={"LOCKED": len(key), "COMPRESSORS": int(arguments.get("cvtt_export_templates") == "yes"), "OVERRIDES": int(arguments.get("disable_overrides") != "yes"), "PATHS": int(arguments.get("disable_path_overrides", "yes") == "no")})
 sources = ["main.cpp", "core/engine.cpp"]

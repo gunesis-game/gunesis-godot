@@ -3,6 +3,7 @@
 - No program is started through the command prompt, which an app may not use.
 - When the app closes the input of this script, nothing new begins. What is being compiled is finished, and SCons
   saves what is done, so that the next build goes on from there.
+- It leaves the PC to the person at it: other programs go first, and fewer compilers start while memory is short.
 
 It changes inner parts of SCons 4.11, so look at it again when SCons gets a new version.
 """
@@ -20,14 +21,69 @@ import SCons.Script
 import SCons.Taskmaster.Job
 
 
+class Memory(ctypes.Structure):
+    """What Windows says about the memory. `free` is what it can still give to programs."""
+
+    _fields_ = [("size", wintypes.DWORD), ("load", wintypes.DWORD)] + [
+        (name, ctypes.c_uint64) for name in ("ram", "ram_free", "limit", "free", "space", "space_free", "extended")
+    ]
+
+
+class Gate:
+    """Lets a program start when there is enough memory for it. Without memory, programs end without saying why."""
+
+    def __init__(self, needed, growing, seconds):
+        self.lock = threading.Lock()
+        self.needed = needed
+        self.growing = growing  # What a program that began less than these seconds ago can still take.
+        self.seconds = seconds
+        self.began = {}
+
+    def enter(self):
+        with self.lock:  # The others wait here, so that they do not all see the same free memory.
+            while self.began and self.free() < self.needed:
+                time.sleep(0.05)
+            key = object()
+            self.began[key] = time.monotonic()
+            return key
+
+    def leave(self, key):
+        self.began.pop(key)
+
+    def free(self):
+        memory = Memory(size=ctypes.sizeof(Memory))
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(memory))
+        now = time.monotonic()
+        return memory.free - self.growing * sum(now - began < self.seconds for began in list(self.began.values()))
+
+
+gate = Gate(needed=3 * 2**30, growing=2**29, seconds=5)
+
+
 class DirectPopen(subprocess.Popen):
-    """Starts the program itself, and gives it an empty input."""
+    """Starts the program itself, when there is enough memory, and gives it an empty input. Godot's build uses it too."""
 
     def __init__(self, args, *others, **settings):
         settings["shell"] = False
         if settings.get("stdin") is None:
             settings["stdin"] = subprocess.DEVNULL
-        super().__init__(args, *others, **settings)
+        self.program = args.split()[0] if isinstance(args, str) else args[0]
+        self.key = gate.enter()
+        try:
+            super().__init__(args, *others, **settings)
+        except BaseException:
+            gate.leave(self.key)
+            raise
+
+    def wait(self, timeout=None):
+        code = super().wait(timeout)
+        if self.key is not None:
+            gate.leave(self.key)
+            self.key = None
+            # A program that was ended, or that Windows could not start properly, says nothing itself.
+            if code not in (0, 1):
+                print(f"error: {self.program} ended with {code & 0xFFFFFFFF:#x}", file=sys.stderr)
+        return code
 
 
 def spawn_directly(words, env):
@@ -103,4 +159,9 @@ subprocess.Popen = DirectPopen
 SCons.Platform.win32.exec_spawn = spawn_directly
 threading.Thread(target=stopper.watch, daemon=True).start()
 os.environ.pop("SCONSFLAGS", None)
+# Below normal. What this process starts gets the same.
+kernel = ctypes.WinDLL("kernel32")
+kernel.GetCurrentProcess.restype = wintypes.HANDLE
+kernel.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+kernel.SetPriorityClass(kernel.GetCurrentProcess(), 0x4000)
 SCons.Script.main()

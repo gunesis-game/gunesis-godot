@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readFile } from 'node:fs/promises';
-import { availableParallelism, totalmem } from 'node:os';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import type { BuildPlace } from '../config/gunesis/build-place.ts';
 import type { FileTree } from '../config/gunesis/file-tree.ts';
@@ -16,8 +16,8 @@ import { ModuleCode } from './module-code.ts';
 export class GodotBuilder {
   readonly #tree: FileTree;
   readonly #script = join(import.meta.dirname, 'build_godot.py');
-  /** Leaves a processor for the person at this PC. Compiling a large part of Godot can need 2 GB. */
-  readonly #atOnce = Math.max(1, Math.min(14, availableParallelism() - 1, Math.floor(totalmem() / 2 ** 31)));
+  /** Half of the processors, so that the person at this PC can go on working. The script starts fewer if memory is short. */
+  readonly #atOnce = Math.max(1, Math.floor(availableParallelism() / 2));
   /**
    * The first three name the system and the compiler. The next three would each need further downloads. What is compiled
    * stays beside its source, because a further folder would make some names too long for the compiler's programs.
